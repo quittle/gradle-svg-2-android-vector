@@ -1,69 +1,43 @@
 package com.quittle.svg2androidvector;
 
+import org.gradle.api.provider.Property;
+
 /**
  * Provides configuration for the {@code Svg 2 Android Vector Plugin}.
+ * Values are read lazily through the task inputs, so the extension may be
+ * configured at any point during project evaluation.
  */
-@SuppressWarnings("PMD.AvoidFieldNameMatchingMethodName")
-public class Svg2AndroidVectorExtension {
-    private boolean failOnWarning = true;
-    private String svgResDirName = null;
-
-    /**
-     * Default constructor.
-     */
-    public Svg2AndroidVectorExtension() {
-    }
-
+public abstract class Svg2AndroidVectorExtension {
     /**
      * Whether or not to fail the task when there are warnings converting the SVG.
-     * @return true if the build should fail.
+     * If the SVG fails to convert entirely, then an empty XML file will be
+     * generated, causing AAPT to complain. Defaults to {@code true}.
+     * @return The fail-on-warning property.
      */
-    public boolean getFailOnWarning() {
-        return failOnWarning;
-    }
+    public abstract Property<Boolean> getFailOnWarning();
 
     /**
-     * Sets the flag when build should fail when there are warnings converting the SVG. If the SVG fails to
-     *        convert entirely, then an empty XML file will be generating, causing AAPT to complain.
-     * @param failOnWarning If the build should fail.
-     */
-    public void setFailOnWarning(final boolean failOnWarning) {
-        this.failOnWarning = failOnWarning;
-    }
-
-    /**
-     * Sets the flag when build should fail when there are warnings converting the SVG. If the SVG fails to
-     *        convert entirely, then an empty XML file will be generating, causing AAPT to complain.
+     * Sets whether or not to fail the task when there are warnings converting
+     * the SVG.
      * @param failOnWarning If the build should fail.
      */
     public void failOnWarning(final boolean failOnWarning) {
-        this.failOnWarning = failOnWarning;
+        getFailOnWarning().set(failOnWarning);
     }
 
     /**
-     * Gets svgResDirName parameter for svg alternative resource directory where plugin will search for
-     *       raw directories with qualifiers.
-     * @return directory for svg resources
+     * Gets svgResDirName parameter for svg alternative resource directory where
+     * plugin will search for raw directories with qualifiers.
+     * @return The alternative resource directory name property.
      */
-    public String getSvgResDirName() {
-        return svgResDirName;
-    }
+    public abstract Property<String> getSvgResDirName();
 
     /**
-     * Sets svgResDirName parameter for svg alternative resource directory where plugin will search for
-     *       raw directories with qualifiers.
-     * @param svgResDirName directory for svg resources.
-     */
-    public void setSvgResDirName(final String svgResDirName) {
-        this.svgResDirName = svgResDirName;
-    }
-
-    /**
-     * Sets svgResDirName parameter for svg alternative resource directory where plugin will search for
-     *       raw directories with qualifiers.
+     * Sets svgResDirName parameter for svg alternative resource directory where
+     * plugin will search for raw directories with qualifiers.
      * @param svgResDirName directory for svg resources.
      */
     public void svgResDirName(final String svgResDirName) {
-        this.svgResDirName = svgResDirName;
+        getSvgResDirName().set(svgResDirName);
     }
 }

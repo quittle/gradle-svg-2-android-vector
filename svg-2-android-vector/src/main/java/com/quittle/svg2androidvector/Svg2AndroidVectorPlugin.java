@@ -60,8 +60,9 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
 
     @Override
     public void apply(final Project project) {
-        final Svg2AndroidVectorExtension extension = new Svg2AndroidVectorExtension();
-        project.getExtensions().add(EXTENSION_NAME, extension);
+        final Svg2AndroidVectorExtension extension = project.getExtensions()
+                .create(EXTENSION_NAME, Svg2AndroidVectorExtension.class);
+        extension.getFailOnWarning().convention(true);
 
         project.getPlugins().withId(ANDROID_APP_PLUGIN_ID, plugin ->
             registerSvgFromVariantResources(project, extension)
@@ -97,7 +98,7 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
                 project.getExtensions().getByType(AndroidComponentsExtension.class);
 
         androidComponents.onVariants(androidComponents.selector().all(), variant -> {
-            final String svgResDirName = extension.getSvgResDirName();
+            final String svgResDirName = extension.getSvgResDirName().getOrNull();
             final boolean useAlternateSvgResDir = svgResDirName != null && !svgResDirName.isEmpty();
             boolean svgResDirNameExists = false;
 
@@ -130,7 +131,7 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
         final Provider<List<Collection<Directory>>> resProvider = variantRes.getAll();
         final List<Collection<Directory>> resourceCollections = resProvider.get();
         final String componentName = component.getName();
-        final String svgResDirName = extension.getSvgResDirName();
+        final String svgResDirName = extension.getSvgResDirName().getOrNull();
         final boolean useAlternateSvgResDir = svgResDirName != null && !svgResDirName.isEmpty();
         boolean svgResDirNameExists = false;
 
@@ -167,7 +168,7 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
                             final TaskProvider<Svg2AndroidVectorTask> taskProvider = taskContainer.register(taskName,
                                 Svg2AndroidVectorTask.class, task -> {
                                     task.svg = svgFile;
-                                    task.failOnWarning = extension.getFailOnWarning();
+                                    task.failOnWarning = extension.getFailOnWarning().getOrElse(true);
                                     // Absolute path must be created inside the task.
                                     // Ouside getBuildDirectory returns path to working directory
                                     // of the currently running process - that is the Gradle daemon.
