@@ -136,4 +136,17 @@ build_with_failure true alternative_res/not_svg
 
 ./gradlew -p example-android-project assemble
 
+# Validate on AGP 8.10 with Gradle 8.11.1, the oldest supported combination.
+# The example has no res-source-dir workaround, so a green assemble also proves
+# the generated resources are merged via addGeneratedSourceDirectory on AGP 8.10.
+WRAPPER_PROPERTIES='gradle/wrapper/gradle-wrapper.properties'
+ORIGINAL_GRADLE_VERSION=$(sed -n -E 's/.*gradle-([0-9.]+)-bin.*/\1/p' "$WRAPPER_PROPERTIES")
+trap 'sed -i -E "s/gradle-[0-9.]+-bin/gradle-${ORIGINAL_GRADLE_VERSION}-bin/" "$WRAPPER_PROPERTIES"' EXIT
+sed -i -E 's/gradle-[0-9.]+-bin/gradle-8.11.1-bin/' "$WRAPPER_PROPERTIES"
+rm -rf 'example-android-project/build'
+TEST_AGP_VERSION=8.10.0 TEST_COMPILE_SDK=35 TEST_TARGET_SDK=35 \
+    ./gradlew -p example-android-project assemble
+assert_file_exists "${VECTOR_RESOURCES_DIR}/prodNormalRelease/drawable-en/checklist.xml"
+assert_file_exists "${VECTOR_RESOURCES_DIR}/internalSpecialRelease/drawable/test.xml"
+
 echo 'Plugin successfully validated!'
