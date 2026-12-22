@@ -6,9 +6,10 @@ buildscript {
     }
 
     final String pluginId = System.getenv('TEST_PLUGIN_ID_OVERRIDE') ?: 'svg-2-android-vector'
+    final String agpVersion = System.getenv('TEST_AGP_VERSION') ?: '9.2.1'
 
     dependencies {
-        classpath 'com.android.tools.build:gradle:9.2.1'
+        classpath "com.android.tools.build:gradle:${agpVersion}"
         classpath "com.quittle:${pluginId}:+"
     }
 }
@@ -27,12 +28,12 @@ apply plugin: 'com.quittle.svg-2-android-vector'
 apply plugin: 'com.android.application'
 
 android {
-    compileSdk = 37
+    compileSdk = Integer.parseInt(System.getenv('TEST_COMPILE_SDK') ?: '37')
     namespace = 'com.example'
 
     defaultConfig {
         minSdk = 21
-        targetSdk = 37
+        targetSdk = Integer.parseInt(System.getenv('TEST_TARGET_SDK') ?: '37')
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
