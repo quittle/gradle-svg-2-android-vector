@@ -1,19 +1,25 @@
 package com.quittle.svg2androidvector;
 
+import com.android.build.api.dsl.AndroidSourceSet;
+import com.android.build.api.dsl.CommonExtension;
 import com.android.build.api.variant.AndroidComponentsExtension;
 import com.android.build.api.variant.Component;
 import com.android.build.api.variant.SourceDirectories;
+import com.android.build.api.variant.Variant;
+
+import kotlin.Pair;
 
 import org.gradle.api.GradleException;
+import org.gradle.api.NamedDomainObjectContainer;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
-import org.gradle.api.file.Directory;
 import org.gradle.api.tasks.TaskProvider;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Entry point for the project. This plugin will replace {@code res/raw&#42;/*.svg}
@@ -21,7 +27,7 @@ import java.util.List;
  * files in the Android Vector format. This allows you check-in the SVG sources
  * for Android vector drawables.
  */
-@SuppressWarnings("PMD.DataflowAnomalyAnalysis")
+@SuppressWarnings({"PMD.DataflowAnomalyAnalysis", "rawtypes", "unchecked"})
 public class Svg2AndroidVectorPlugin implements Plugin<Project> {
     /**
      * The string used for the extension visible in consumers' {@code build.gradle}.
@@ -66,17 +72,20 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
                 project.getExtensions().getByType(AndroidComponentsExtension.class);
 
         androidComponents.onVariants(androidComponents.selector().all(), variant -> {
+            final CommonExtension android = project.getExtensions().findByType(CommonExtension.class);
+            final NamedDomainObjectContainer<AndroidSourceSet> sourceSets =
+                    android == null ? null : android.getSourceSets();
             final String svgResDirName = extension.getSvgResDirName().getOrNull();
             final boolean useAlternateSvgResDir = svgResDirName != null && !svgResDirName.isEmpty();
             boolean svgResDirNameExists = false;
 
             // 1. Processing the resources of the main application
-            svgResDirNameExists |= registerSvgTaskForComponent(project, extension, variant, svgResDirName);
+            svgResDirNameExists |= registerSvgTaskForComponent(project, extension, sourceSets, variant, variant, svgResDirName);
 
             // 2. Explicitly iterate over nested test components (androidTest)
             for (Component nestedComponent : variant.getNestedComponents()) {
                 svgResDirNameExists |= registerSvgTaskForComponent(
-                        project, extension, nestedComponent, svgResDirName);
+                        project, extension, sourceSets, variant, nestedComponent, svgResDirName);
             }
             if (useAlternateSvgResDir && !svgResDirNameExists) {
                 throw new GradleException(
@@ -94,6 +103,8 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
      */
     private static boolean registerSvgTaskForComponent(final Project project,
                                                        final Svg2AndroidVectorExtension extension,
+                                                       final NamedDomainObjectContainer<AndroidSourceSet> sourceSets,
+                                                       final Variant variant,
                                                        final Component component,
                                                        final String svgResDirName) {
         final SourceDirectories.Layered variantRes = component.getSources().getRes();
@@ -101,7 +112,7 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
             return false;
         }
 
-        final List<File> resources = resourceDirectories(project, variantRes);
+        final List<File> resources = resourceDirectories(project, sourceSets, variant, component);
         final List<File> svgDirectories;
         if (svgResDirName != null && !svgResDirName.isEmpty()) {
             // Map each resource directory to the alternate SVG directory next
@@ -135,23 +146,97 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
     }
 
     /**
-     * The component's resource directories, highest priority first, as
-     * layered by {@code res.all}. Directories under the build directory are
-     * generated outputs (including this task's own), not SVG sources, and
-     * are excluded.
+     * The component's static resource directories, highest priority first.
+     * These are reconstructed from the DSL source sets because
+     * {@code variant.sources.res.all} cannot be used as the conversion
+     * task's input: it has no value inside {@code onVariants} on AGP 8.10,
+     * and once it does, it includes the generated output directory, so
+     * wiring it in makes each task depend on itself (querying it before the
+     * task runs is likewise unsupported). AGP 8.10 has no
+     * {@code res.static} equivalent to read instead. Directories under the
+     * build directory are generated outputs, not SVG sources, and are
+     * excluded for the same reason.
      */
     private static List<File> resourceDirectories(final Project project,
-                                                  final SourceDirectories.Layered res) {
+                                                  final NamedDomainObjectContainer<AndroidSourceSet> sourceSets,
+                                                  final Variant variant,
+                                                  final Component component) {
         final File buildDirectory = project.getLayout().getBuildDirectory().get().getAsFile();
         final List<File> directories = new ArrayList<>();
-        for (final Collection<Directory> layer : res.getAll().get()) {
-            for (final Directory directory : layer) {
-                final File file = directory.getAsFile();
-                if (!file.toPath().startsWith(buildDirectory.toPath())) {
-                    directories.add(file);
+        for (final String sourceSetName : sourceSetNames(variant, component)) {
+            final AndroidSourceSet sourceSet = sourceSets == null ? null : sourceSets.findByName(sourceSetName);
+            if (sourceSet == null) {
+                directories.add(new File(project.getProjectDir(), "src/" + sourceSetName + "/res"));
+            } else {
+                for (final String directory : sourceSet.getRes().getDirectories()) {
+                    final File file = project.file(directory);
+                    if (!file.toPath().startsWith(buildDirectory.toPath())) {
+                        directories.add(file);
+                    }
                 }
             }
         }
         return directories;
     }
+
+    /**
+     * Source set names contributing resources to the component, highest
+     * priority first, matching the layering of {@code res.all}: the nested
+     * component's own source sets, then the variant, build type, flavor
+     * combination, individual flavors in dimension order, and main.
+     */
+    private static List<String> sourceSetNames(final Variant variant, final Component component) {
+        final Set<String> names = new LinkedHashSet<>();
+        if (!component.getName().equals(variant.getName())) {
+            final String componentName = component.getName();
+            final String variantName = variant.getName();
+            final String suffix = componentName.startsWith(variantName)
+                    ? componentName.substring(variantName.length()) : "";
+            final String prefix;
+            switch (suffix) {
+                case "AndroidTest":
+                    prefix = "androidTest";
+                    break;
+                case "UnitTest":
+                    prefix = "test";
+                    break;
+                case "TestFixtures":
+                    prefix = "testFixtures";
+                    break;
+                default:
+                    prefix = "";
+                    break;
+            }
+            if (prefix.isEmpty()) {
+                names.add(componentName);
+            } else {
+                for (final String name : variantSourceSetNames(variant)) {
+                    if (!"main".equals(name)) {
+                        names.add(prefix + Character.toUpperCase(name.charAt(0)) + name.substring(1));
+                    }
+                }
+                names.add(prefix);
+            }
+        }
+        names.addAll(variantSourceSetNames(variant));
+        return new ArrayList<>(names);
+    }
+
+    private static List<String> variantSourceSetNames(final Variant variant) {
+        final Set<String> names = new LinkedHashSet<>();
+        names.add(variant.getName());
+        for (final String name : new String[] {variant.getBuildType(), variant.getFlavorName()}) {
+            if (name != null && !name.isEmpty()) {
+                names.add(name);
+            }
+        }
+        for (final Pair<String, String> flavor : variant.getProductFlavors()) {
+            if (!flavor.getSecond().isEmpty()) {
+                names.add(flavor.getSecond());
+            }
+        }
+        names.add("main");
+        return new ArrayList<>(names);
+    }
+
 }
