@@ -64,8 +64,8 @@ dependencies {
     compileOnly group: 'com.github.spotbugs', name: 'spotbugs-annotations', version: '4.10.4'
 
     implementation gradleApi()
-    implementation 'com.android.tools.build:gradle:9.2.1' // TODO: remove?
-    implementation 'com.android.tools:sdk-common:32.2.1'
+    compileOnly 'com.android.tools.build:gradle:8.10.0'
+    compileOnly 'com.android.tools:sdk-common:31.10.0'
 }
 
 tasks.withType(com.github.spotbugs.snom.SpotBugsTask).configureEach {
