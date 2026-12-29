@@ -11,10 +11,12 @@ in sync, this plugin allows you to check in just the SVG and produce the Android
 
 ## Consuming
 
+Requires Android Gradle Plugin 8.10 or newer.
+
 ### build.gradle
 ```groovy
 plugins {
-    id 'com.quittle.svg-2-android-vector' version '0.0.1'
+    id 'com.quittle.svg-2-android-vector' version '0.6.0'
 }
 ```
 
@@ -48,6 +50,17 @@ Android build will put original svg files to apk if you use "res/raw" directory.
 ```groovy
 svg2androidVector {
     svgResDirName = "svgres"
+    // Optional: don't fail the build on conversion warnings (defaults to true)
+    failOnWarning = false
+}
+```
+
+In Kotlin build scripts (`build.gradle.kts`), set the properties with `.set(...)`:
+
+```kotlin
+svg2androidVector {
+    svgResDirName.set("svgres")
+    failOnWarning.set(false)
 }
 ```
 
