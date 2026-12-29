@@ -7,14 +7,11 @@ import com.android.build.api.variant.SourceDirectories;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.GradleException;
-import org.gradle.api.file.ConfigurableFileTree;
 import org.gradle.api.file.Directory;
-import org.gradle.api.provider.Provider;
-import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.TaskProvider;
 
 import java.io.File;
-import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
@@ -36,17 +33,6 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
      * dependencies of.
      */
     public static final String CONVERSION_PARENT_TASK_NAME = "ConvertSvgToXml";
-
-    private static final String ANDROID_RESOURCES_DIR_NAME_RAW = "raw";
-    private static final String ANDROID_RESOURCES_DIR_NAME_DRAWABLE = "drawable";
-    private static final String SVG_FILE_EXTENSION = ".svg";
-    private static final String XML_FILE_EXTENSION = ".xml";
-    private static final String BUILD_DIR_RESOURCE_NAME = "android-vector-resources";
-    private static final String EARLY_ANDROID_TASK_NAME = "preBuild";
-    // TODO: See if the drawable folder may be used instead of raw.
-    private static final String SVG_FILTER_PATTERN = String.format("%s*/*%s", ANDROID_RESOURCES_DIR_NAME_RAW,
-            SVG_FILE_EXTENSION);
-    private static final String CONVERSION_TASK_NAME_FORMAT = "ConvertSvgToXml-%s-%s";
 
     // Official and immutable Android plugin IDs
     private static final String ANDROID_APP_PLUGIN_ID = "com.android.application";
@@ -72,34 +58,12 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
         );
     }
 
-    private static String buildTaskName(final String sourceSetName, final File svgFile) {
-        return String.format(CONVERSION_TASK_NAME_FORMAT, sourceSetName, svgFile.getName());
-    }
-
-    /**
-     * Parses the file's parent directory and returns the qualifier suffix for raw directory.
-     * For example: for ".../res/raw-night/logo.svg" will return "-night"
-     *              for ".../res/raw/logo.svg" will return ""
-     */
-    private static String getQualifierSuffix(File svgFile) {
-        String name = svgFile.getParentFile().getName();
-
-        // Check if a folder contains a hyphen (a sign of qualifiers such as language/region)
-        if (name.startsWith(ANDROID_RESOURCES_DIR_NAME_RAW + "-")) {
-            // Strip off the "raw" prefix and return the remaining part (e.g. "-en")
-            return name.substring(name.indexOf("-"));
-        }
-        // If there is no hyphen (just the "raw" folder), there is no qualifier.
-        return "";
-    }
-
     private static void registerSvgFromVariantResources(final Project project, final Svg2AndroidVectorExtension extension) {
         AndroidComponentsExtension<?, ?, ?> androidComponents =
                 project.getExtensions().getByType(AndroidComponentsExtension.class);
 
         androidComponents.onVariants(androidComponents.selector().all(), variant -> {
             final String svgResDirName = extension.getSvgResDirName().getOrNull();
-            final boolean useAlternateSvgResDir = svgResDirName != null && !svgResDirName.isEmpty();
             boolean svgResDirNameExists = false;
 
             // 1. Processing the resources of the main application
@@ -109,7 +73,7 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
             for (Component nestedComponent : variant.getNestedComponents()) {
                 svgResDirNameExists |= registerSvgTaskForComponent(project, extension, nestedComponent);
             }
-            if (useAlternateSvgResDir && !svgResDirNameExists) {
+            if (svgResDirName != null && !svgResDirName.isEmpty() && !svgResDirNameExists) {
                 throw new GradleException(
                     "Plugin: " + Svg2AndroidVectorPlugin.class.getSimpleName() + "\n" +
                     "Error: The directory '" + svgResDirName + "' specified by the value of the 'svgResDirName' parameter was not found in the application's resource sets." + "\n" +
@@ -123,71 +87,47 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
                                                        final Svg2AndroidVectorExtension extension,
                                                        final Component component) {
         final SourceDirectories.Layered variantRes = component.getSources().getRes();
-
         if (variantRes == null) {
             return false;
         }
-        final TaskContainer taskContainer = project.getTasks();
-        final Provider<List<Collection<Directory>>> resProvider = variantRes.getAll();
-        final List<Collection<Directory>> resourceCollections = resProvider.get();
-        final String componentName = component.getName();
+
         final String svgResDirName = extension.getSvgResDirName().getOrNull();
-        final boolean useAlternateSvgResDir = svgResDirName != null && !svgResDirName.isEmpty();
-        boolean svgResDirNameExists = false;
+        final List<File> resources = resourceDirectories(variantRes);
+        final List<File> svgDirectories;
+        if (svgResDirName != null && !svgResDirName.isEmpty()) {
+            svgDirectories = new ArrayList<>();
+            for (final File resourceDirectory : resources) {
+                svgDirectories.add(new File(resourceDirectory.getParentFile(), svgResDirName));
+            }
+        } else {
+            svgDirectories = resources;
+        }
+        final String componentName = component.getName();
+        final TaskProvider<Svg2AndroidVectorTask> taskProvider = project.getTasks().register(
+                CONVERSION_PARENT_TASK_NAME + "-" + componentName,
+                Svg2AndroidVectorTask.class, task -> {
+                    task.getResourceDirectories().from(svgDirectories);
+                    task.getFailOnWarning().convention(extension.getFailOnWarning());
+                });
+        variantRes.addGeneratedSourceDirectory(taskProvider, Svg2AndroidVectorTask::getOutputDirectory);
+        // After addGeneratedSourceDirectory, which configures its own
+        // location on the property and overwrites a registration-time value.
+        taskProvider.configure(task -> task.getOutputDirectory().set(project.getLayout().getBuildDirectory()
+                .dir("android-vector-resources/" + componentName)));
 
-        for (Collection<Directory> setOfDirs : resourceCollections) {
-            for (Directory directory : setOfDirs) {
-                File resDir = directory.getAsFile();
+        return svgDirectories.stream().anyMatch(File::exists);
+    }
 
-                if (useAlternateSvgResDir)
-                    resDir = new File(resDir.getParentFile(), svgResDirName);
-
-                if (resDir.exists()) {
-                    ConfigurableFileTree svgTree = project.fileTree(resDir);
-                    svgTree.include(SVG_FILTER_PATTERN);
-
-                    svgTree.forEach(svgFile -> {
-                        final String suffix = getQualifierSuffix(svgFile);
-                        final String taskName = buildTaskName(componentName + suffix, svgFile);
-
-                        // Accoding to documentation
-                        // https://developer.android.com/reference/tools/gradle-api/8.12/com/android/build/api/variant/SourceDirectories.Layered
-                        // the collection variantRes is represented as a List where the first elements are the highest priority ones.
-                        // So first founded svg file has the highest priority.
-                        // Ignore next svg with the same filename in different flavours and in the main.
-                        if (taskContainer.findByName(taskName) == null) {
-                            // create relative path to new generated resource directory
-                            final String relativeOutPath = Paths.get(
-                                BUILD_DIR_RESOURCE_NAME,
-                                componentName).toString();
-                            // create relative path to drawable directory with localization suffix
-                            final String drawableRelativeOutPath = Paths.get(
-                                relativeOutPath,
-                                ANDROID_RESOURCES_DIR_NAME_DRAWABLE + suffix).toString();
-
-                            final TaskProvider<Svg2AndroidVectorTask> taskProvider = taskContainer.register(taskName,
-                                Svg2AndroidVectorTask.class, task -> {
-                                    task.svg = svgFile;
-                                    task.failOnWarning = extension.getFailOnWarning().getOrElse(true);
-                                    // Absolute path must be created inside the task.
-                                    // Ouside getBuildDirectory returns path to working directory
-                                    // of the currently running process - that is the Gradle daemon.
-                                    task.getOutputDirectory().set(project.getLayout().getBuildDirectory().dir(relativeOutPath));
-                                    task.xml = new File(project.getLayout().getBuildDirectory().dir(drawableRelativeOutPath).get().toString(),
-                                        svgFile.getName().replace(SVG_FILE_EXTENSION, XML_FILE_EXTENSION));
-                                }
-                            );
-                            variantRes.addGeneratedSourceDirectory(
-                                taskProvider,
-                                Svg2AndroidVectorTask::getOutputDirectory
-                            );
-                        }
-                    });
-                    if (useAlternateSvgResDir)
-                        svgResDirNameExists = true;
-                }
+    // Resource directories highest priority first, including generated
+    // directories registered by other tasks. This task's own output is
+    // not registered yet when this runs.
+    private static List<File> resourceDirectories(final SourceDirectories.Layered res) {
+        final List<File> directories = new ArrayList<>();
+        for (final Collection<Directory> layer : res.getAll().get()) {
+            for (final Directory directory : layer) {
+                directories.add(directory.getAsFile());
             }
         }
-        return svgResDirNameExists;
+        return directories;
     }
 }
