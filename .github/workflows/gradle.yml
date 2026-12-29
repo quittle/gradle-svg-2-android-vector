@@ -27,7 +27,7 @@ jobs:
       run: |
         ./gradlew -p svg-2-android-vector
         ./gradlew -p svg-2-android-vector publishToMavenLocal # Publish locally to consume in example-android-project
-        ./validate_plugin
+        python3 -m unittest discover --start-directory validation --verbose
 
   deploy:
     if: ${{ contains(github.ref, 'refs/tags/') }}
