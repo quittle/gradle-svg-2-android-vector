@@ -18,9 +18,9 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Entry point for the project. This plugin will replace {@code res/raw&#42;/*.svg}
- * files with {@code res/drawable&#42;/*.xml}
- * files in the Android Vector format. This allows you check-in the SVG sources
+ * Entry point for the project. This plugin will replace SVG files in raw
+ * resource directories with XML files in drawable resource directories in
+ * the Android Vector format. This allows you check-in the SVG sources
  * for Android vector drawables.
  */
 @SuppressWarnings("PMD.DataflowAnomalyAnalysis")
@@ -39,12 +39,6 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
     // Official and immutable Android plugin IDs
     private static final String ANDROID_APP_PLUGIN_ID = "com.android.application";
     private static final String ANDROID_LIB_PLUGIN_ID = "com.android.library";
-
-    /**
-     * Default constructor.
-     */
-    public Svg2AndroidVectorPlugin() {
-    }
 
     @Override
     public void apply(final Project project) {
@@ -68,10 +62,8 @@ public class Svg2AndroidVectorPlugin implements Plugin<Project> {
             final String svgResDirName = extension.getSvgResDirName().getOrNull();
             final List<Provider<List<File>>> svgDirectories = new ArrayList<>();
 
-            // 1. Processing the resources of the main application
             svgDirectories.add(registerSvgTaskForComponent(project, extension, variant));
 
-            // 2. Explicitly iterate over nested test components (androidTest)
             for (Component nestedComponent : variant.getNestedComponents()) {
                 svgDirectories.add(registerSvgTaskForComponent(project, extension, nestedComponent));
             }
