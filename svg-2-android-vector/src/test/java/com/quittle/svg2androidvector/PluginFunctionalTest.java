@@ -1,8 +1,8 @@
 package com.quittle.svg2androidvector;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -16,13 +16,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * End-to-end validation of the plugin against the example Android project,
@@ -45,15 +46,15 @@ public class PluginFunctionalTest {
     private static final String ELK_FILE_HASH =
             "9926c1e465fc4d2e15c8e456feada457a413379d0e52c85fa9229b293a910369";
 
-    @Rule
-    public TemporaryFolder temporaryFolder = new TemporaryFolder();
+    @TempDir
+    Path tempDir;
 
     private Path exampleDir;
     private Path buildDir;
     private Path vectorResourcesDir;
     private Optional<String> savedLocalProperties;
 
-    @Before
+    @BeforeEach
     public void setUp() throws IOException {
         exampleDir = Path.of(System.getProperty("exampleProjectDir"));
         // setup-android-sdk writes local.properties into the project root,
@@ -65,10 +66,12 @@ public class PluginFunctionalTest {
                         ? Optional.of(
                                 Files.readString(localProperties, StandardCharsets.UTF_8))
                         : Optional.empty();
-        newBuildDir();
+        Files.deleteIfExists(localProperties);
+        buildDir = tempDir.resolve("build");
+        vectorResourcesDir = buildDir.resolve("android-vector-resources");
     }
 
-    @After
+    @AfterEach
     public void tearDown() throws IOException {
         Path localProperties = exampleDir.resolve("local.properties");
         if (savedLocalProperties.isPresent()) {
@@ -77,13 +80,6 @@ public class PluginFunctionalTest {
         } else {
             Files.deleteIfExists(localProperties);
         }
-    }
-
-    private void newBuildDir() throws IOException {
-        Files.deleteIfExists(exampleDir.resolve("local.properties"));
-        Path tempDir = temporaryFolder.newFolder().toPath();
-        buildDir = tempDir.resolve("build");
-        vectorResourcesDir = buildDir.resolve("android-vector-resources");
     }
 
     private GradleRunner runner(Map<String, String> envOverrides, String... tasks) {
@@ -115,18 +111,10 @@ public class PluginFunctionalTest {
         return runner;
     }
 
-    private BuildResult build(Map<String, String> envOverrides, String... tasks) {
-        return runner(envOverrides, tasks).build();
-    }
-
-    private BuildResult buildAndFail(Map<String, String> envOverrides, String... tasks) {
-        return runner(envOverrides, tasks).buildAndFail();
-    }
-
     private void assertFileHash(String relativePath, String expectedHash)
             throws IOException, NoSuchAlgorithmException {
         Path file = vectorResourcesDir.resolve(relativePath);
-        assertTrue(file + " does not exist", Files.isRegularFile(file));
+        assertTrue(Files.isRegularFile(file), file + " does not exist");
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file));
         StringBuilder hash = new StringBuilder();
         for (byte b : digest) {
@@ -135,54 +123,76 @@ public class PluginFunctionalTest {
         assertEquals(expectedHash, hash.toString());
     }
 
-    private void assertDefaultOutputs(boolean includeTakeABath)
+    private enum ExtraOutput {
+        TAKE_A_BATH,
+        ELK
+    }
+
+    private enum SuccessfulBuild {
+        DEFAULT("default", Map.of(), ExtraOutput.TAKE_A_BATH),
+        SVG_RES_DIR(
+                "svgResDir", Map.of("TEST_SVG_RES_DIR_NAME", "svgres"), ExtraOutput.ELK);
+
+        private final String name;
+        private final Map<String, String> envOverrides;
+        private final ExtraOutput extraOutput;
+
+        SuccessfulBuild(
+                String name, Map<String, String> envOverrides, ExtraOutput extraOutput) {
+            this.name = name;
+            this.envOverrides = envOverrides;
+            this.extraOutput = extraOutput;
+        }
+
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    private void assertOutputs(ExtraOutput extraOutput)
             throws IOException, NoSuchAlgorithmException {
         assertTrue(Files.isDirectory(vectorResourcesDir));
         assertFileHash("internalNormalRelease/drawable/test.xml", TEST_FILE_HASH);
         assertFileHash(
                 "internalNormalDebugAndroidTest/drawable/android.xml", ANDROID_FILE_HASH);
         assertFileHash("prodNormalRelease/drawable-en/checklist.xml", CHECKLIST_FILE_HASH);
-        if (includeTakeABath) {
-            assertFileHash(
-                    "internalNormalRelease/drawable/take_a_bath.xml", TAKE_A_BATH_FILE_HASH);
-            assertFileHash("prodNormalRelease/drawable/take_a_bath.xml", TAKE_A_BATH_FILE_HASH);
+        switch (extraOutput) {
+            case TAKE_A_BATH:
+                assertFileHash(
+                        "internalNormalRelease/drawable/take_a_bath.xml",
+                        TAKE_A_BATH_FILE_HASH);
+                assertFileHash(
+                        "prodNormalRelease/drawable/take_a_bath.xml", TAKE_A_BATH_FILE_HASH);
+                break;
+            case ELK:
+                assertFileHash("internalNormalRelease/drawable/elk.xml", ELK_FILE_HASH);
+                assertFileHash("prodNormalRelease/drawable/elk.xml", ELK_FILE_HASH);
+                break;
         }
         assertFileHash("internalSpecialRelease/drawable/test.xml", SPECIAL_TEST_FILE_HASH);
     }
 
-    @Test
-    public void defaultBuild() throws IOException, NoSuchAlgorithmException {
-        build(Map.of(), ASSEMBLE, "assembleAndroidTest");
-        assertDefaultOutputs(true);
+    @ParameterizedTest(name = "{0}Build")
+    @EnumSource(SuccessfulBuild.class)
+    public void successfulBuild(SuccessfulBuild build)
+            throws IOException, NoSuchAlgorithmException {
+        runner(build.envOverrides, ASSEMBLE, "assembleAndroidTest").build();
+        assertOutputs(build.extraOutput);
     }
 
     @Test
     public void onlyFinalSvgExtensionIsReplaced() {
-        build(
-                Map.of("ALTERNATIVE_RES_DIR", "alternative_res/dotted_svg"),
-                "ConvertSvgToXml-internalNormalRelease");
+        runner(
+                        Map.of("ALTERNATIVE_RES_DIR", "alternative_res/dotted_svg"),
+                        "ConvertSvgToXml-internalNormalRelease")
+                .build();
         Path drawable = vectorResourcesDir.resolve("internalNormalRelease/drawable");
         assertTrue(
                 Files.isRegularFile(
                         drawable.resolve("com.app.svgprovider.image-myimage.xml")));
         assertFalse(
                 Files.exists(drawable.resolve("com.app.xmlprovider.image-myimage.xml")));
-    }
-
-    @Test
-    public void nonexistentSvgResDirFails() {
-        buildAndFail(Map.of("TEST_SVG_RES_DIR_NAME", "svgresinvalid"), ASSEMBLE);
-    }
-
-    @Test
-    public void svgResDirBuild() throws IOException, NoSuchAlgorithmException {
-        build(
-                Map.of("TEST_SVG_RES_DIR_NAME", "svgres"),
-                ASSEMBLE,
-                "assembleAndroidTest");
-        assertDefaultOutputs(false);
-        assertFileHash("internalNormalRelease/drawable/elk.xml", ELK_FILE_HASH);
-        assertFileHash("prodNormalRelease/drawable/elk.xml", ELK_FILE_HASH);
     }
 
     @Test
@@ -210,24 +220,28 @@ public class PluginFunctionalTest {
     }
 
     @Test
-    public void badAlternativeResDirsFail() throws IOException {
-        // The shell script's build_with_failure took a FAIL_ON_WARNING argument
-        // but always set it to true, so its false/true pairs were identical
-        // runs. Each directory is run once here, preserving observable
-        // coverage; honoring false is a separate behavior change.
-        for (String alternativeResDir :
-                new String[] {
-                    "",
-                    "alternative_res/empty_svg",
-                    "alternative_res/invalid_svg",
-                    "alternative_res/not_svg",
-                }) {
-            newBuildDir();
-            buildAndFail(
-                    Map.of(
-                            "FAIL_ON_WARNING", "true",
-                            "ALTERNATIVE_RES_DIR", alternativeResDir),
-                    ASSEMBLE);
-        }
+    public void nonexistentSvgResDirFails() {
+        runner(Map.of("TEST_SVG_RES_DIR_NAME", "svgresinvalid"), ASSEMBLE).buildAndFail();
+    }
+
+    // The shell script's build_with_failure took a FAIL_ON_WARNING argument
+    // but always set it to true, so its false/true pairs were identical
+    // runs. Each directory is run once here, preserving observable
+    // coverage; honoring false is a separate behavior change.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "",
+                "alternative_res/empty_svg",
+                "alternative_res/invalid_svg",
+                "alternative_res/not_svg"
+            })
+    public void badAlternativeResDirFails(String alternativeResDir) {
+        runner(
+                        Map.of(
+                                "FAIL_ON_WARNING", "true",
+                                "ALTERNATIVE_RES_DIR", alternativeResDir),
+                        ASSEMBLE)
+                .buildAndFail();
     }
 }
