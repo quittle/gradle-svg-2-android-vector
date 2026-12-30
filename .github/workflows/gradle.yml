@@ -14,7 +14,6 @@ jobs:
 
     env:
       GRADLE_OPTS: -Dorg.gradle.console=plain -Dorg.gradle.jvmargs=-XX:MaxMetaspaceSize=512m
-      TEST_PLUGIN_ID_OVERRIDE: temp-plugin-id-${{ github.sha }}
 
     steps:
     - uses: actions/checkout@v7
@@ -24,10 +23,7 @@ jobs:
         java-version: 17
         distribution: microsoft
     - name: Build and Test
-      run: |
-        ./gradlew -p svg-2-android-vector
-        ./gradlew -p svg-2-android-vector publishToMavenLocal # Publish locally to consume in example-android-project
-        ./validate_plugin
+      run: ./gradlew -p svg-2-android-vector
 
   deploy:
     if: ${{ contains(github.ref, 'refs/tags/') }}

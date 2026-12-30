@@ -1,31 +1,14 @@
-buildscript {
-    repositories {
-        mavenLocal()
-        mavenCentral()
-        google()
-    }
-
-    final String pluginId = System.getenv('TEST_PLUGIN_ID_OVERRIDE') ?: 'svg-2-android-vector'
-    final String agpVersion = System.getenv('TEST_AGP_VERSION') ?: '9.2.1'
-
-    dependencies {
-        classpath "com.android.tools.build:gradle:${agpVersion}"
-        classpath "com.quittle:${pluginId}:+"
-    }
-}
-
 plugins {
-    id 'com.quittle.setup-android-sdk' version '3.1.0'
+    id 'com.quittle.setup-android-sdk' version '4.0.0'
+    id 'com.android.application'
+    // No version: resolved from the local Maven repository in settings.gradle.
+    id 'com.quittle.svg-2-android-vector'
 }
 
 repositories {
-    mavenLocal()
     mavenCentral()
     google()
 }
-
-apply plugin: 'com.quittle.svg-2-android-vector'
-apply plugin: 'com.android.application'
 
 android {
     compileSdk = Integer.parseInt(System.getenv('TEST_COMPILE_SDK') ?: '37')
