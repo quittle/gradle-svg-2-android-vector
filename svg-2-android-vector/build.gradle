@@ -30,7 +30,13 @@ version = Git.open(project.rootDir.parentFile)
         .setTags(true)
         .call()
 
-final String PLUGIN_ID = System.getenv('TEST_PLUGIN_ID_OVERRIDE') ?: 'svg-2-android-vector'
+test {
+    // The example project consumes the plugin from the local Maven
+    // repository, at exactly this version.
+    dependsOn 'publishToMavenLocal'
+    systemProperty 'exampleProjectDir', file('../example-android-project').absolutePath
+    systemProperty 'pluginVersion', version
+}
 
 gradlePlugin {
     plugins {
@@ -47,14 +53,6 @@ gradlePlugin {
     }
 }
 
-publishing {
-    publications {
-        pluginMaven(MavenPublication) {
-            artifactId = PLUGIN_ID
-        }
-    }
-}
-
 compileJava {
     options.compilerArgs << '-Xlint:all' << '-Werror' << '-proc:none'
 }
@@ -64,6 +62,8 @@ dependencies {
     compileOnly group: 'com.github.spotbugs', name: 'spotbugs-annotations', version: '4.10.4'
 
     implementation gradleApi()
+    testImplementation gradleTestKit()
+    testImplementation 'junit:junit:4.13.2'
     compileOnly 'com.android.tools.build:gradle:8.10.0'
     compileOnly 'com.android.tools:sdk-common:31.10.0'
 }

@@ -85,11 +85,11 @@ src
 # Build the plugin and run static analysis tools
 ./gradlew -p svg-2-android-vector
 
-# Publish it the local maven
-TEST_PLUGIN_ID_OVERRIDE=plugin-id-override ./gradlew -p svg-2-android-vector publishToMavenLocal
+# Publish it to the local Maven repository
+./gradlew -p svg-2-android-vector publishToMavenLocal
 
 # Apply the plugin locally in a test project that validates it runs.
-TEST_PLUGIN_ID_OVERRIDE=plugin-id-override ./gradlew -p example-android-project assemble
+./gradlew -p example-android-project assemble
 ```
 
 ## Publishing
