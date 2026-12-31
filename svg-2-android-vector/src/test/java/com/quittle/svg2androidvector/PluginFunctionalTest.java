@@ -5,186 +5,149 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * End-to-end validation of the plugin against the example Android project,
- * using Gradle TestKit. The example runs in place; each build redirects its
- * build directory (via the checked-in test-init.gradle and TEST_BUILD_DIR)
- * and project cache to a fresh temporary directory.
+ * Runs the example Android project in place with Gradle TestKit. Each build
+ * gets a fresh temporary build directory (via test-init.gradle), project
+ * cache, and TestKit directory. Test inputs are system properties, which
+ * the example's build and settings scripts read.
  */
 public class PluginFunctionalTest {
+    private static final Path EXAMPLE_DIR =
+            Path.of(System.getProperty("exampleProjectDir"));
     private static final String ASSEMBLE = "assemble";
-    private static final String TEST_FILE_HASH =
-            "7c29d5922129a1cb5a267c01b45d5fd4973f3a632bdb0101895b2101964faa10";
-    private static final String ANDROID_FILE_HASH =
-            "25d1c815ef09f97e140257dfaf69651fcc0aa65953438c587b7327e07e10191d";
-    private static final String CHECKLIST_FILE_HASH =
-            "e568100119e06ff907d2bbdabd3d07c0744ee911c2f2191d13abaf5498b77f10";
-    private static final String TAKE_A_BATH_FILE_HASH =
-            "5ae805f046c1c0288860f9c822fbc2e9cc51844238d39b1bfaf71368450d8513";
-    private static final String SPECIAL_TEST_FILE_HASH =
-            "a9354fad6e23c8895963280d3db8ba764f646e63aeb32e786f78dd03f4ddf88b";
-    private static final String ELK_FILE_HASH =
-            "9926c1e465fc4d2e15c8e456feada457a413379d0e52c85fa9229b293a910369";
 
     @TempDir
     Path tempDir;
 
-    private Path exampleDir;
-    private Path buildDir;
-    private Path vectorResourcesDir;
-    private Optional<String> savedLocalProperties;
-
+    // setup-android-sdk writes local.properties into the example root,
+    // pointing at the build directory's SDK. Move any existing file aside
+    // so each build creates a fresh one, and restore it afterwards.
     @BeforeEach
     public void setUp() throws IOException {
-        exampleDir = Path.of(System.getProperty("exampleProjectDir"));
-        // setup-android-sdk writes local.properties into the project root,
-        // pointing at the build directory's SDK. Save any existing file so
-        // each build creates a fresh one for its own build directory.
-        Path localProperties = exampleDir.resolve("local.properties");
-        savedLocalProperties =
-                Files.exists(localProperties)
-                        ? Optional.of(
-                                Files.readString(localProperties, StandardCharsets.UTF_8))
-                        : Optional.empty();
-        Files.deleteIfExists(localProperties);
-        buildDir = tempDir.resolve("build");
-        vectorResourcesDir = buildDir.resolve("android-vector-resources");
+        Path localProperties = EXAMPLE_DIR.resolve("local.properties");
+        if (Files.exists(localProperties)) {
+            Files.move(localProperties, tempDir.resolve(localProperties.getFileName()));
+        }
     }
 
     @AfterEach
     public void tearDown() throws IOException {
-        Path localProperties = exampleDir.resolve("local.properties");
-        if (savedLocalProperties.isPresent()) {
-            Files.writeString(
-                    localProperties, savedLocalProperties.get(), StandardCharsets.UTF_8);
-        } else {
-            Files.deleteIfExists(localProperties);
+        Path localProperties = EXAMPLE_DIR.resolve("local.properties");
+        Path saved = tempDir.resolve(localProperties.getFileName());
+        Files.deleteIfExists(localProperties);
+        if (Files.exists(saved)) {
+            Files.move(saved, localProperties);
         }
     }
 
-    private GradleRunner runner(Map<String, String> properties, String... tasks) {
-        return runner(null, properties, tasks);
+    private GradleRunner runner(String... arguments) {
+        List<String> args = new ArrayList<>(List.of(arguments));
+        args.addAll(
+                List.of(
+                        "--stacktrace",
+                        "--init-script",
+                        EXAMPLE_DIR.resolve("test-init.gradle").toString(),
+                        "--project-cache-dir",
+                        tempDir.resolve("project-cache").toString(),
+                        "-DTEST_PLUGIN_VERSION=" + System.getProperty("pluginVersion"),
+                        "-DTEST_BUILD_DIR=" + tempDir.resolve("build")));
+        return GradleRunner.create()
+                .withProjectDir(EXAMPLE_DIR.toFile())
+                .withTestKitDir(tempDir.resolve("testkit").toFile())
+                .withArguments(args)
+                .forwardOutput();
     }
 
-    private GradleRunner runner(
-            String gradleVersion, Map<String, String> properties, String... tasks) {
-        List<String> arguments = new ArrayList<>(Arrays.asList(tasks));
-        arguments.add("-DTEST_PLUGIN_VERSION=" + System.getProperty("pluginVersion"));
-        arguments.add("-DTEST_BUILD_DIR=" + buildDir);
-        properties.forEach((name, value) -> arguments.add("-D" + name + "=" + value));
-        arguments.add("--stacktrace");
-        arguments.add("--init-script");
-        arguments.add(exampleDir.resolve("test-init.gradle").toString());
-        arguments.add("--project-cache-dir");
-        arguments.add(buildDir.resolveSibling("project-cache").toString());
-        GradleRunner runner =
-                GradleRunner.create()
-                        .withProjectDir(exampleDir.toFile())
-                        .withTestKitDir(buildDir.resolveSibling("testkit").toFile())
-                        .withArguments(arguments)
-                        .forwardOutput();
-        if (gradleVersion != null) {
-            runner.withGradleVersion(gradleVersion);
-        }
-        return runner;
+    private Path output(String relativePath) {
+        return tempDir.resolve("build/android-vector-resources").resolve(relativePath);
     }
 
     private void assertFileHash(String relativePath, String expectedHash)
             throws IOException, NoSuchAlgorithmException {
-        Path file = vectorResourcesDir.resolve(relativePath);
+        Path file = output(relativePath);
         assertTrue(Files.isRegularFile(file), file + " does not exist");
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file));
-        StringBuilder hash = new StringBuilder();
-        for (byte b : digest) {
-            hash.append(String.format("%02x", b));
-        }
-        assertEquals(expectedHash, hash.toString());
+        assertEquals(expectedHash, HexFormat.of().formatHex(digest), relativePath);
     }
 
-    private enum ExtraOutput {
-        TAKE_A_BATH,
-        ELK
-    }
-
-    private enum SuccessfulBuild {
-        DEFAULT("default", Map.of(), ExtraOutput.TAKE_A_BATH),
-        SVG_RES_DIR(
-                "svgResDir", Map.of("TEST_SVG_RES_DIR_NAME", "svgres"), ExtraOutput.ELK);
-
-        private final String name;
-        private final Map<String, String> properties;
-        private final ExtraOutput extraOutput;
-
-        SuccessfulBuild(
-                String name, Map<String, String> properties, ExtraOutput extraOutput) {
-            this.name = name;
-            this.properties = properties;
-            this.extraOutput = extraOutput;
-        }
-
-        @Override
-        public String toString() {
-            return name;
-        }
-    }
-
-    private void assertOutputs(ExtraOutput extraOutput)
+    // Each distinct SVG's conversion is hashed once; the remaining checks
+    // are that the right folders are picked up per variant/flavor and named
+    // right: base (test, checklist, checklist-en), the special flavor's
+    // override of test, androidTest (android), and the flavor-only drawable
+    // from the active layout (take_a_bath from res, elk from svgres), with
+    // the inactive layout's drawable absent.
+    private void assertOutputs(String extraDrawable, String extraHash, String unusedDrawable)
             throws IOException, NoSuchAlgorithmException {
-        assertTrue(Files.isDirectory(vectorResourcesDir));
-        assertFileHash("internalNormalRelease/drawable/test.xml", TEST_FILE_HASH);
-        assertFileHash(
-                "internalNormalDebugAndroidTest/drawable/android.xml", ANDROID_FILE_HASH);
-        assertFileHash("prodNormalRelease/drawable-en/checklist.xml", CHECKLIST_FILE_HASH);
-        switch (extraOutput) {
-            case TAKE_A_BATH:
-                assertFileHash(
-                        "internalNormalRelease/drawable/take_a_bath.xml",
-                        TAKE_A_BATH_FILE_HASH);
-                assertFileHash(
-                        "prodNormalRelease/drawable/take_a_bath.xml", TAKE_A_BATH_FILE_HASH);
-                break;
-            case ELK:
-                assertFileHash("internalNormalRelease/drawable/elk.xml", ELK_FILE_HASH);
-                assertFileHash("prodNormalRelease/drawable/elk.xml", ELK_FILE_HASH);
-                break;
+        String extra = "drawable/" + extraDrawable + ".xml";
+        String unused = "drawable/" + unusedDrawable + ".xml";
+        Map<String, String> conversions =
+                Map.of(
+                        "internalNormalRelease/drawable/test.xml",
+                                "7c29d5922129a1cb5a267c01b45d5fd4973f3a632bdb0101895b2101964faa10",
+                        "internalSpecialRelease/drawable/test.xml",
+                                "a9354fad6e23c8895963280d3db8ba764f646e63aeb32e786f78dd03f4ddf88b",
+                        "prodNormalRelease/drawable-en/checklist.xml",
+                                "e568100119e06ff907d2bbdabd3d07c0744ee911c2f2191d13abaf5498b77f10",
+                        "internalNormalDebugAndroidTest/drawable/android.xml",
+                                "25d1c815ef09f97e140257dfaf69651fcc0aa65953438c587b7327e07e10191d",
+                        "internalNormalRelease/" + extra, extraHash);
+        for (Map.Entry<String, String> conversion : conversions.entrySet()) {
+            assertFileHash(conversion.getKey(), conversion.getValue());
         }
-        assertFileHash("internalSpecialRelease/drawable/test.xml", SPECIAL_TEST_FILE_HASH);
+        assertTrue(
+                Files.isRegularFile(output("prodNormalRelease/drawable/checklist.xml")));
+        assertTrue(
+                Files.isRegularFile(
+                        output("prodNormalRelease/" + extra)));
+        assertFalse(
+                Files.exists(
+                        output("internalNormalRelease/" + unused)));
+        assertFalse(
+                Files.exists(
+                        output("prodNormalRelease/" + unused)));
     }
 
-    @ParameterizedTest(name = "{0}Build")
-    @EnumSource(SuccessfulBuild.class)
-    public void successfulBuild(SuccessfulBuild build)
-            throws IOException, NoSuchAlgorithmException {
-        runner(build.properties, ASSEMBLE, "assembleAndroidTest").build();
-        assertOutputs(build.extraOutput);
+    @Test
+    public void defaultBuild() throws IOException, NoSuchAlgorithmException {
+        runner(ASSEMBLE, "assembleAndroidTest").build();
+        assertOutputs(
+                "take_a_bath",
+                "5ae805f046c1c0288860f9c822fbc2e9cc51844238d39b1bfaf71368450d8513",
+                "elk");
+    }
+
+    @Test
+    public void svgResDirBuild() throws IOException, NoSuchAlgorithmException {
+        runner(ASSEMBLE, "assembleAndroidTest", "-DTEST_SVG_RES_DIR_NAME=svgres").build();
+        assertOutputs(
+                "elk",
+                "9926c1e465fc4d2e15c8e456feada457a413379d0e52c85fa9229b293a910369",
+                "take_a_bath");
     }
 
     @Test
     public void onlyFinalSvgExtensionIsReplaced() {
         runner(
-                        Map.of("ALTERNATIVE_RES_DIR", "alternative_res/dotted_svg"),
-                        "ConvertSvgToXml-internalNormalRelease")
+                        "ConvertSvgToXml-internalNormalRelease",
+                        "-DALTERNATIVE_RES_DIR=alternative_res/dotted_svg")
                 .build();
-        Path drawable = vectorResourcesDir.resolve("internalNormalRelease/drawable");
+        Path drawable = output("internalNormalRelease/drawable");
         assertTrue(
                 Files.isRegularFile(
                         drawable.resolve("com.app.svgprovider.image-myimage.xml")));
@@ -195,36 +158,26 @@ public class PluginFunctionalTest {
     @Test
     public void oldestSupportedAgpAndGradleBuild() {
         // AGP 8.10 with Gradle 8.11.1, the oldest supported combination.
-        // The example has no res-source-dir workaround, so a green assemble
-        // also proves the generated resources are merged via
-        // addGeneratedSourceDirectory on AGP 8.10.
         runner(
-                        "8.11.1",
-                        Map.of(
-                                "TEST_AGP_VERSION", "8.10.0",
-                                "TEST_COMPILE_SDK", "35",
-                                "TEST_TARGET_SDK", "35"),
-                        ASSEMBLE)
+                        ASSEMBLE,
+                        "-DTEST_AGP_VERSION=8.10.0",
+                        "-DTEST_COMPILE_SDK=35",
+                        "-DTEST_TARGET_SDK=35")
+                .withGradleVersion("8.11.1")
                 .build();
         assertTrue(
-                Files.isRegularFile(
-                        vectorResourcesDir.resolve(
-                                "prodNormalRelease/drawable-en/checklist.xml")));
+                Files.isRegularFile(output("prodNormalRelease/drawable-en/checklist.xml")));
         assertTrue(
-                Files.isRegularFile(
-                        vectorResourcesDir.resolve(
-                                "internalSpecialRelease/drawable/test.xml")));
+                Files.isRegularFile(output("internalSpecialRelease/drawable/test.xml")));
     }
 
     @Test
     public void nonexistentSvgResDirFails() {
-        runner(Map.of("TEST_SVG_RES_DIR_NAME", "svgresinvalid"), ASSEMBLE).buildAndFail();
+        runner(ASSEMBLE, "-DTEST_SVG_RES_DIR_NAME=svgresinvalid").buildAndFail();
     }
 
-    // The shell script's build_with_failure took a FAIL_ON_WARNING argument
-    // but always set it to true, so its false/true pairs were identical
-    // runs. Each directory is run once here, preserving observable
-    // coverage; honoring false is a separate behavior change.
+    // The shell script ran each directory with FAIL_ON_WARNING false and
+    // true, but ignored the argument and always set true, so each runs once.
     @ParameterizedTest
     @ValueSource(
             strings = {
@@ -235,10 +188,9 @@ public class PluginFunctionalTest {
             })
     public void badAlternativeResDirFails(String alternativeResDir) {
         runner(
-                        Map.of(
-                                "FAIL_ON_WARNING", "true",
-                                "ALTERNATIVE_RES_DIR", alternativeResDir),
-                        ASSEMBLE)
+                        ASSEMBLE,
+                        "-DFAIL_ON_WARNING=true",
+                        "-DALTERNATIVE_RES_DIR=" + alternativeResDir)
                 .buildAndFail();
     }
 }
