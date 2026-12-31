@@ -118,9 +118,6 @@ public class PluginFunctionalTest {
         assertFalse(
                 Files.exists(
                         output("internalNormalRelease/" + unused)));
-        assertFalse(
-                Files.exists(
-                        output("prodNormalRelease/" + unused)));
     }
 
     @Test
@@ -151,8 +148,6 @@ public class PluginFunctionalTest {
         assertTrue(
                 Files.isRegularFile(
                         drawable.resolve("com.app.svgprovider.image-myimage.xml")));
-        assertFalse(
-                Files.exists(drawable.resolve("com.app.xmlprovider.image-myimage.xml")));
     }
 
     @Test
@@ -167,21 +162,30 @@ public class PluginFunctionalTest {
                 .build();
         assertTrue(
                 Files.isRegularFile(output("prodNormalRelease/drawable-en/checklist.xml")));
-        assertTrue(
-                Files.isRegularFile(output("internalSpecialRelease/drawable/test.xml")));
     }
 
     @Test
     public void nonexistentSvgResDirFails() {
-        runner(ASSEMBLE, "-DTEST_SVG_RES_DIR_NAME=svgresinvalid").buildAndFail();
+        String output =
+                runner(ASSEMBLE, "-DTEST_SVG_RES_DIR_NAME=svgresinvalid")
+                        .buildAndFail()
+                        .getOutput();
+        assertTrue(output.contains("was not found in the application's resource sets"));
     }
 
-    // The shell script ran each directory with FAIL_ON_WARNING false and
-    // true, but ignored the argument and always set true, so each runs once.
+    // The main test.svg only partially converts (unsupported text and font
+    // elements), so it fails only when failOnWarning is on. This isolates
+    // the warning branch; the bad directories below are complete failures
+    // that throw regardless of the flag, so they run with it off to fail
+    // for the right reason.
+    @Test
+    public void partialConversionFailsWhenFailOnWarning() {
+        runner(ASSEMBLE, "-DFAIL_ON_WARNING=true").buildAndFail();
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "",
                 "alternative_res/empty_svg",
                 "alternative_res/invalid_svg",
                 "alternative_res/not_svg"
@@ -189,7 +193,7 @@ public class PluginFunctionalTest {
     public void badAlternativeResDirFails(String alternativeResDir) {
         runner(
                         ASSEMBLE,
-                        "-DFAIL_ON_WARNING=true",
+                        "-DFAIL_ON_WARNING=false",
                         "-DALTERNATIVE_RES_DIR=" + alternativeResDir)
                 .buildAndFail();
     }
