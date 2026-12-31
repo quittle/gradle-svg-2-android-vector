@@ -1,7 +1,7 @@
 // Redirects the build directory when TEST_BUILD_DIR is set, so tests can
 // run the example in place without writing build outputs into it.
 allprojects {
-    final String testBuildDir = System.getenv('TEST_BUILD_DIR')
+    final String testBuildDir = System.getProperty('TEST_BUILD_DIR')
     if (testBuildDir != null) {
         layout.buildDirectory = file(testBuildDir)
     }
