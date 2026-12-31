@@ -11,18 +11,18 @@ repositories {
 }
 
 android {
-    compileSdk = Integer.parseInt(System.getenv('TEST_COMPILE_SDK') ?: '37')
+    compileSdk = Integer.parseInt(System.getProperty('TEST_COMPILE_SDK') ?: '37')
     namespace = 'com.example'
 
     defaultConfig {
         minSdk = 21
-        targetSdk = Integer.parseInt(System.getenv('TEST_TARGET_SDK') ?: '37')
+        targetSdk = Integer.parseInt(System.getProperty('TEST_TARGET_SDK') ?: '37')
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets {
         main {
-            final String altResDir = System.getenv 'ALTERNATIVE_RES_DIR'
+            final String altResDir = System.getProperty('ALTERNATIVE_RES_DIR')
             if (altResDir != null && altResDir.length() > 0) {
                 res.srcDir altResDir
             }
@@ -52,14 +52,14 @@ android {
 }
 
 svg2androidVector {
-    if (Boolean.valueOf(System.getenv('FAIL_ON_WARNING'))) {
+    if (Boolean.valueOf(System.getProperty('FAIL_ON_WARNING'))) {
         failOnWarning = true
         failOnWarning true
     } else {
         failOnWarning false
         failOnWarning = false
     }
-    svgResDirName = System.getenv('TEST_SVG_RES_DIR_NAME')
+    svgResDirName = System.getProperty('TEST_SVG_RES_DIR_NAME')
 }
 
 setupAndroidSdk {

@@ -6,7 +6,7 @@ pluginManagement {
         mavenCentral()
     }
     plugins {
-        id 'com.android.application' version System.getenv('TEST_AGP_VERSION') ?: '9.2.1'
+        id 'com.android.application' version System.getProperty('TEST_AGP_VERSION') ?: '9.2.1'
     }
     resolutionStrategy {
         eachPlugin {
@@ -15,7 +15,7 @@ pluginManagement {
                 // (see publishToMavenLocal in svg-2-android-vector). Gradle
                 // TestKit classpath injection cannot be used: it is
                 // incompatible with compileOnly plugin API dependencies.
-                useModule("com.quittle:svg-2-android-vector:${System.getenv('TEST_PLUGIN_VERSION') ?: '+'}")
+                useModule("com.quittle:svg-2-android-vector:${System.getProperty('TEST_PLUGIN_VERSION') ?: '+'}")
             }
         }
     }

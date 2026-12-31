@@ -12,7 +12,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -82,17 +81,16 @@ public class PluginFunctionalTest {
         }
     }
 
-    private GradleRunner runner(Map<String, String> envOverrides, String... tasks) {
-        return runner(null, envOverrides, tasks);
+    private GradleRunner runner(Map<String, String> properties, String... tasks) {
+        return runner(null, properties, tasks);
     }
 
     private GradleRunner runner(
-            String gradleVersion, Map<String, String> envOverrides, String... tasks) {
-        Map<String, String> environment = new HashMap<>(System.getenv());
-        environment.put("TEST_PLUGIN_VERSION", System.getProperty("pluginVersion"));
-        environment.put("TEST_BUILD_DIR", buildDir.toString());
-        environment.putAll(envOverrides);
+            String gradleVersion, Map<String, String> properties, String... tasks) {
         List<String> arguments = new ArrayList<>(Arrays.asList(tasks));
+        arguments.add("-DTEST_PLUGIN_VERSION=" + System.getProperty("pluginVersion"));
+        arguments.add("-DTEST_BUILD_DIR=" + buildDir);
+        properties.forEach((name, value) -> arguments.add("-D" + name + "=" + value));
         arguments.add("--stacktrace");
         arguments.add("--init-script");
         arguments.add(exampleDir.resolve("test-init.gradle").toString());
@@ -102,7 +100,6 @@ public class PluginFunctionalTest {
                 GradleRunner.create()
                         .withProjectDir(exampleDir.toFile())
                         .withTestKitDir(buildDir.resolveSibling("testkit").toFile())
-                        .withEnvironment(environment)
                         .withArguments(arguments)
                         .forwardOutput();
         if (gradleVersion != null) {
@@ -134,13 +131,13 @@ public class PluginFunctionalTest {
                 "svgResDir", Map.of("TEST_SVG_RES_DIR_NAME", "svgres"), ExtraOutput.ELK);
 
         private final String name;
-        private final Map<String, String> envOverrides;
+        private final Map<String, String> properties;
         private final ExtraOutput extraOutput;
 
         SuccessfulBuild(
-                String name, Map<String, String> envOverrides, ExtraOutput extraOutput) {
+                String name, Map<String, String> properties, ExtraOutput extraOutput) {
             this.name = name;
-            this.envOverrides = envOverrides;
+            this.properties = properties;
             this.extraOutput = extraOutput;
         }
 
@@ -177,7 +174,7 @@ public class PluginFunctionalTest {
     @EnumSource(SuccessfulBuild.class)
     public void successfulBuild(SuccessfulBuild build)
             throws IOException, NoSuchAlgorithmException {
-        runner(build.envOverrides, ASSEMBLE, "assembleAndroidTest").build();
+        runner(build.properties, ASSEMBLE, "assembleAndroidTest").build();
         assertOutputs(build.extraOutput);
     }
 
