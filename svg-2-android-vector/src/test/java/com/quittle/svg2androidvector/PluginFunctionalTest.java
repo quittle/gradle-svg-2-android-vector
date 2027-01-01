@@ -31,6 +31,8 @@ public class PluginFunctionalTest {
     private static final Path EXAMPLE_DIR =
             Path.of(System.getProperty("exampleProjectDir"));
     private static final String ASSEMBLE = "assemble";
+    private static final String BASE_HASH =
+            "0f31937f6b435e314dfdadafc9853536b90dd6d5815a487be659c9e34b8ce4d3";
 
     @TempDir
     Path tempDir;
@@ -88,30 +90,32 @@ public class PluginFunctionalTest {
 
     // Each distinct SVG's conversion is hashed once; the remaining checks
     // are that the right folders are picked up per variant/flavor and named
-    // right: base (test, checklist, checklist-en), the special flavor's
-    // override of test, androidTest (android), and the flavor-only drawable
-    // from the active layout (take_a_bath from res, elk from svgres), with
-    // the inactive layout's drawable absent.
-    private void assertOutputs(String extraDrawable, String extraHash, String unusedDrawable)
+    // right: base (base, locale, locale-en), the special and
+    // prod+normal overrides of base (the latter only exists in res, so
+    // svgres builds fall back to base), androidTest (android_test), and the
+    // flavor-only drawable from the active layout (res_only from res,
+    // svgres_only from svgres), with the inactive layout's drawable absent.
+    private void assertOutputs(
+            String extraDrawable, String extraHash, String unusedDrawable, String prodBaseHash)
             throws IOException, NoSuchAlgorithmException {
         String extra = "drawable/" + extraDrawable + ".xml";
         String unused = "drawable/" + unusedDrawable + ".xml";
         Map<String, String> conversions =
                 Map.of(
-                        "internalNormalRelease/drawable/test.xml",
-                                "7c29d5922129a1cb5a267c01b45d5fd4973f3a632bdb0101895b2101964faa10",
-                        "internalSpecialRelease/drawable/test.xml",
-                                "a9354fad6e23c8895963280d3db8ba764f646e63aeb32e786f78dd03f4ddf88b",
-                        "prodNormalRelease/drawable-en/checklist.xml",
-                                "e568100119e06ff907d2bbdabd3d07c0744ee911c2f2191d13abaf5498b77f10",
-                        "internalNormalDebugAndroidTest/drawable/android.xml",
-                                "25d1c815ef09f97e140257dfaf69651fcc0aa65953438c587b7327e07e10191d",
+                        "internalNormalRelease/drawable/base.xml", BASE_HASH,
+                        "internalSpecialRelease/drawable/base.xml",
+                                "8d11c52f8e2ca1492bddf5660b48aa616790add49a95691a9921a836e35a41bb",
+                        "prodNormalRelease/drawable-en/locale.xml",
+                                "ba7ed39bf2f262cff68641fc2682c4e6b1e7d1287017cdae37e13e810966f866",
+                        "internalNormalDebugAndroidTest/drawable/android_test.xml",
+                                "5ad7886d8acd6b74df76746771d24b0e8d347ffa37c341d6d69f02b9db972696",
+                        "prodNormalRelease/drawable/base.xml", prodBaseHash,
+                        "prodNormalRelease/drawable/locale.xml",
+                                "94983239bb31f2668f65a35920021b346ea7d1bfa5c768dc4516ba88dfd3d736",
                         "internalNormalRelease/" + extra, extraHash);
         for (Map.Entry<String, String> conversion : conversions.entrySet()) {
             assertFileHash(conversion.getKey(), conversion.getValue());
         }
-        assertTrue(
-                Files.isRegularFile(output("prodNormalRelease/drawable/checklist.xml")));
         assertTrue(
                 Files.isRegularFile(
                         output("prodNormalRelease/" + extra)));
@@ -124,18 +128,19 @@ public class PluginFunctionalTest {
     public void defaultBuild() throws IOException, NoSuchAlgorithmException {
         runner(ASSEMBLE, "assembleAndroidTest").build();
         assertOutputs(
-                "take_a_bath",
-                "5ae805f046c1c0288860f9c822fbc2e9cc51844238d39b1bfaf71368450d8513",
-                "elk");
+                "res_only",
+                "5750f151a881f48f89e51d83675c8176b28a29c6c8b0fe0beb706772ae11b04c",
+                "svgres_only",
+                "47f15130f4c225cef8597e68bc3af4f2202253ce79068dae0df699da8d4b56c9");
     }
 
     @Test
     public void svgResDirBuild() throws IOException, NoSuchAlgorithmException {
         runner(ASSEMBLE, "assembleAndroidTest", "-DTEST_SVG_RES_DIR_NAME=svgres").build();
         assertOutputs(
-                "elk",
-                "9926c1e465fc4d2e15c8e456feada457a413379d0e52c85fa9229b293a910369",
-                "take_a_bath");
+                "svgres_only",
+                "4741a89471aa26acba57abe7e3913d975ebcc46923ac2c2678dd779be6c6a16f",
+                "res_only", BASE_HASH);
     }
 
     @Test
@@ -161,7 +166,7 @@ public class PluginFunctionalTest {
                 .withGradleVersion("8.11.1")
                 .build();
         assertTrue(
-                Files.isRegularFile(output("prodNormalRelease/drawable-en/checklist.xml")));
+                Files.isRegularFile(output("prodNormalRelease/drawable-en/locale.xml")));
     }
 
     @Test
@@ -173,8 +178,8 @@ public class PluginFunctionalTest {
         assertTrue(output.contains("was not found in the application's resource sets"));
     }
 
-    // The main test.svg only partially converts (unsupported text and font
-    // elements), so it fails only when failOnWarning is on. This isolates
+    // The base base.svg only partially converts (unsupported text element),
+    // so it fails only when failOnWarning is on. This isolates
     // the warning branch; the bad directories below are complete failures
     // that throw regardless of the flag, so they run with it off to fail
     // for the right reason.
