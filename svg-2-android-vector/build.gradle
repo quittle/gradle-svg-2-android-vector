@@ -59,8 +59,8 @@ compileJava {
 }
 
 dependencies {
-    annotationProcessor group: 'com.github.spotbugs', name: 'spotbugs-annotations', version: '4.10.4'
-    compileOnly group: 'com.github.spotbugs', name: 'spotbugs-annotations', version: '4.10.4'
+    annotationProcessor group: 'com.github.spotbugs', name: 'spotbugs-annotations', version: '4.10.5'
+    compileOnly group: 'com.github.spotbugs', name: 'spotbugs-annotations', version: '4.10.5'
 
     implementation gradleApi()
     testImplementation gradleTestKit()
