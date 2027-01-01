@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -41,20 +42,32 @@ public class PluginFunctionalTest {
     // pointing at the build directory's SDK. Move any existing file aside
     // so each build creates a fresh one, and restore it afterwards.
     @BeforeEach
-    public void setUp() throws IOException {
+    public void setUp() {
         Path localProperties = EXAMPLE_DIR.resolve("local.properties");
         if (Files.exists(localProperties)) {
-            Files.move(localProperties, tempDir.resolve(localProperties.getFileName()));
+            move(localProperties, tempDir.resolve(localProperties.getFileName()));
         }
     }
 
     @AfterEach
-    public void tearDown() throws IOException {
+    public void tearDown() {
         Path localProperties = EXAMPLE_DIR.resolve("local.properties");
         Path saved = tempDir.resolve(localProperties.getFileName());
-        Files.deleteIfExists(localProperties);
+        try {
+            Files.deleteIfExists(localProperties);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
         if (Files.exists(saved)) {
-            Files.move(saved, localProperties);
+            move(saved, localProperties);
+        }
+    }
+
+    private static void move(Path from, Path to) {
+        try {
+            Files.move(from, to);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 
@@ -80,11 +93,17 @@ public class PluginFunctionalTest {
         return tempDir.resolve("build/android-vector-resources").resolve(relativePath);
     }
 
-    private void assertFileHash(String relativePath, String expectedHash)
-            throws IOException, NoSuchAlgorithmException {
+    private void assertFileHash(String relativePath, String expectedHash) {
         Path file = output(relativePath);
         assertTrue(Files.isRegularFile(file), file + " does not exist");
-        byte[] digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file));
+        byte[] digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
         assertEquals(expectedHash, HexFormat.of().formatHex(digest), relativePath);
     }
 
@@ -96,8 +115,7 @@ public class PluginFunctionalTest {
     // flavor-only drawable from the active layout (res_only from res,
     // svgres_only from svgres), with the inactive layout's drawable absent.
     private void assertOutputs(
-            String extraDrawable, String extraHash, String unusedDrawable, String prodBaseHash)
-            throws IOException, NoSuchAlgorithmException {
+            String extraDrawable, String extraHash, String unusedDrawable, String prodBaseHash) {
         String extra = "drawable/" + extraDrawable + ".xml";
         String unused = "drawable/" + unusedDrawable + ".xml";
         Map<String, String> conversions =
@@ -125,7 +143,7 @@ public class PluginFunctionalTest {
     }
 
     @Test
-    public void defaultBuild() throws IOException, NoSuchAlgorithmException {
+    public void defaultBuild() {
         runner(ASSEMBLE, "assembleAndroidTest").build();
         assertOutputs(
                 "res_only",
@@ -135,7 +153,7 @@ public class PluginFunctionalTest {
     }
 
     @Test
-    public void svgResDirBuild() throws IOException, NoSuchAlgorithmException {
+    public void svgResDirBuild() {
         runner(ASSEMBLE, "assembleAndroidTest", "-DTEST_SVG_RES_DIR_NAME=svgres").build();
         assertOutputs(
                 "svgres_only",
