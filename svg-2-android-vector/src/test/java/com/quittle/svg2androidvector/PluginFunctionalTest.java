@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -29,6 +30,11 @@ import org.junit.jupiter.params.provider.ValueSource;
  * the example's build and settings scripts read.
  */
 public class PluginFunctionalTest {
+    private enum Layout {
+        RES,
+        SVGRES
+    }
+
     private static final Path EXAMPLE_DIR =
             Path.of(System.getProperty("exampleProjectDir"));
     private static final String ASSEMBLE = "assemble";
@@ -109,15 +115,31 @@ public class PluginFunctionalTest {
 
     // Each distinct SVG's conversion is hashed once; the remaining checks
     // are that the right folders are picked up per variant/flavor and named
-    // right: base (base, locale, locale-en), the special and
-    // prod+normal overrides of base (the latter only exists in res, so
-    // svgres builds fall back to base), androidTest (android_test), and the
-    // flavor-only drawable from the active layout (res_only from res,
-    // svgres_only from svgres), with the inactive layout's drawable absent.
-    private void assertOutputs(
-            String extraDrawable, String extraHash, String unusedDrawable, String prodBaseHash) {
-        String extra = "drawable/" + extraDrawable + ".xml";
-        String unused = "drawable/" + unusedDrawable + ".xml";
+    // right: base (base, locale, locale-en), the special and prod+normal
+    // overrides of base (the latter only exists in res, so svgres builds
+    // fall back to base), androidTest (android_test), and the flavor-only
+    // drawable from the active layout (res_only from res, svgres_only from
+    // svgres), with the inactive layout's drawable absent.
+    @ParameterizedTest
+    @EnumSource(Layout.class)
+    public void build(Layout layout) {
+        boolean svgResDir = layout == Layout.SVGRES;
+        if (svgResDir) {
+            runner(ASSEMBLE, "assembleAndroidTest", "-DTEST_SVG_RES_DIR_NAME=svgres")
+                    .build();
+        } else {
+            runner(ASSEMBLE, "assembleAndroidTest").build();
+        }
+        String active = svgResDir ? "svgres_only" : "res_only";
+        String inactive = svgResDir ? "res_only" : "svgres_only";
+        String activeHash =
+                svgResDir
+                        ? "4741a89471aa26acba57abe7e3913d975ebcc46923ac2c2678dd779be6c6a16f"
+                        : "5750f151a881f48f89e51d83675c8176b28a29c6c8b0fe0beb706772ae11b04c";
+        String prodBaseHash =
+                svgResDir
+                        ? BASE_HASH
+                        : "47f15130f4c225cef8597e68bc3af4f2202253ce79068dae0df699da8d4b56c9";
         Map<String, String> conversions =
                 Map.of(
                         "internalNormalRelease/drawable/base.xml", BASE_HASH,
@@ -130,35 +152,18 @@ public class PluginFunctionalTest {
                         "prodNormalRelease/drawable/base.xml", prodBaseHash,
                         "prodNormalRelease/drawable/locale.xml",
                                 "94983239bb31f2668f65a35920021b346ea7d1bfa5c768dc4516ba88dfd3d736",
-                        "internalNormalRelease/" + extra, extraHash);
-        for (Map.Entry<String, String> conversion : conversions.entrySet()) {
-            assertFileHash(conversion.getKey(), conversion.getValue());
-        }
-        assertTrue(
-                Files.isRegularFile(
-                        output("prodNormalRelease/" + extra)));
-        assertFalse(
-                Files.exists(
-                        output("internalNormalRelease/" + unused)));
+                        "internalNormalRelease/drawable/" + active + ".xml", activeHash);
+        conversions.forEach(this::assertFileHash);
+        assertExists("prodNormalRelease/drawable/" + active + ".xml");
+        assertAbsent("internalNormalRelease/drawable/" + inactive + ".xml");
     }
 
-    @Test
-    public void defaultBuild() {
-        runner(ASSEMBLE, "assembleAndroidTest").build();
-        assertOutputs(
-                "res_only",
-                "5750f151a881f48f89e51d83675c8176b28a29c6c8b0fe0beb706772ae11b04c",
-                "svgres_only",
-                "47f15130f4c225cef8597e68bc3af4f2202253ce79068dae0df699da8d4b56c9");
+    private void assertExists(String relativePath) {
+        assertTrue(Files.isRegularFile(output(relativePath)), relativePath);
     }
 
-    @Test
-    public void svgResDirBuild() {
-        runner(ASSEMBLE, "assembleAndroidTest", "-DTEST_SVG_RES_DIR_NAME=svgres").build();
-        assertOutputs(
-                "svgres_only",
-                "4741a89471aa26acba57abe7e3913d975ebcc46923ac2c2678dd779be6c6a16f",
-                "res_only", BASE_HASH);
+    private void assertAbsent(String relativePath) {
+        assertFalse(Files.exists(output(relativePath)), relativePath);
     }
 
     @Test
@@ -167,10 +172,8 @@ public class PluginFunctionalTest {
                         "ConvertSvgToXml-internalNormalRelease",
                         "-DALTERNATIVE_RES_DIR=alternative_res/dotted_svg")
                 .build();
-        Path drawable = output("internalNormalRelease/drawable");
-        assertTrue(
-                Files.isRegularFile(
-                        drawable.resolve("com.app.svgprovider.image-myimage.xml")));
+        assertExists(
+                "internalNormalRelease/drawable/com.app.svgprovider.image-myimage.xml");
     }
 
     @Test
@@ -183,8 +186,7 @@ public class PluginFunctionalTest {
                         "-DTEST_TARGET_SDK=35")
                 .withGradleVersion("8.11.1")
                 .build();
-        assertTrue(
-                Files.isRegularFile(output("prodNormalRelease/drawable-en/locale.xml")));
+        assertExists("prodNormalRelease/drawable-en/locale.xml");
     }
 
     @Test
